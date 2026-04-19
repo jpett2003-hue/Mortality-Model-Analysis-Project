@@ -1,0 +1,152 @@
+---
+title: "Pett-J_A1"
+author: "Jordan Pett"
+date: "2024-05-11"
+output:
+  pdf_document: default
+  html_document: default
+---
+
+---
+title: "3430 A1_2"
+author: "Jordan Pett"
+date: "2024-05-10"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+library(ggplot2)
+library(dplyr)
+library(tidyverse)
+library(demography)
+library(broom)
+library(knitr)
+library(kableExtra)
+library(gt)
+```
+
+```{r}
+
+## load mortality data
+mort_data <- hmd.mx(country = "AUS", username = "jpet0026@student.monash.edu", 
+                    password = "n%u#juvK2003", label = "AUS")
+```
+
+```{r}
+mortality <- extract.ages(data = mort_data, ages = 0:80, 
+                          combine.upper = FALSE)
+mortality <- na.omit(mortality)
+mortality <- extract.years(data = mortality, years = 1960)
+mortality <- mortality$rate[["female"]]
+
+mortality_df <- as.data.frame(mortality)
+
+colnames(mortality_df) <- "Mortality_Rate"
+
+# Add a new column with the natural logarithm of Mortality_Rate
+mortalitylogged <- mortality_df %>% 
+  mutate(log_mort = log(Mortality_Rate))
+
+Age <- rep(0:80, length.out = nrow(mortalitylogged))
+
+# Add the ages as a new column to the data frame
+mortalitylogged$Age <- Age
+
+mortalitylogged
+```
+
+```{r}
+gompertz_model <- function(x, alpha, beta) {
+  alpha * exp(beta * x)
+}
+
+# Fiting the Gompertz model using OLS regression
+fit <- lm(log(Mortality_Rate) ~ Age, data = mortalitylogged)
+
+alpha_est <- exp(coef(fit)[1])
+beta_est <- coef(fit)[2]
+
+alpha_est
+beta_est
+```
+
+
+
+```{r}
+makehams_model <- function(x, m_alpha_est, m_beta_est, m_L_est) {
+  m_alpha_est * exp(m_beta_est * x) + m_L_est
+}
+
+# Fit the Makeham's model using nls 
+makehams_fit <- nls(Mortality_Rate ~ makehams_model(Age, m_alpha_est, m_beta_est, m_L_est), 
+                    data = mortalitylogged, 
+                    start = list(m_alpha_est = 0.01, m_beta_est = 0.2, m_L_est = 1),
+                    control = list(maxiter = 100, minFactor = 1e-6))  
+
+m_alpha_est <- coef(makehams_fit)["m_alpha_est"]
+m_beta_est <- coef(makehams_fit)["m_beta_est"]
+m_L_est <- coef(makehams_fit)["m_L_est"]
+
+m_alpha_est
+m_beta_est
+m_L_est
+```
+
+```{r}
+#Creating table to see estimates in one place
+labels <- c("a", "b", "L")
+
+parameter_table <- data.frame(Parameter = labels,
+                              Gompertz_Estimates = c(alpha_est, beta_est, NA),
+                              Makeham_Model_Est = c(m_alpha_est, m_beta_est, m_L_est))
+
+parameter_table %>%
+  gt() %>%
+  tab_header(title = "AUS: 1960 Female Parameter Estimates")
+
+```
+
+
+```{r}
+makehams_model_est <- function(x) {
+  m_alpha_est * exp(m_beta_est * x) + m_L_est
+}
+
+gompertz_model <- function(x) {
+  alpha_est * exp(beta_est * x)
+}
+
+# Ploting mortality data
+ggplot(mortalitylogged, aes(y = Mortality_Rate, x = Age)) + 
+  geom_point() +
+  geom_line(aes(y = gompertz_model(Age), color = "Gompertz Model")) +  # Add line for the Gompertz model
+  geom_line(aes(y = makehams_model_est(Age), color = "Makeham Model")) +  # Add line for the Makeham model
+  labs(title = "AUS: 1960 Female Mortality Rate", x = "Age", y = "Mortality Rate") +
+  scale_color_manual(name = "Model", 
+                     values = c("Gompertz Model" = "red", "Makeham Model" = "blue")) + 
+ theme_minimal() +
+  theme(legend.position = "top",
+        plot.title = element_text(hjust = 0.5, size = 16),
+        axis.title = element_text(size = 14),
+        axis.text = element_text(size = 12),
+        legend.title = element_blank(),
+        legend.text = element_text(size = 12))
+
+# Ploting logged mortality data
+ggplot(mortalitylogged, aes(y = log_mort, x = Age)) + 
+  geom_point() +
+  geom_line(aes(y = log(gompertz_model(Age)), color = "Gompertz Model")) +  
+  geom_line(aes(y = log(makehams_model_est(Age)), color = "Makeham Model")) +  
+  labs(title = "AUS: 1960 Female Mortality Rate", x = "Age", y = "Log Mortality Rate") +
+  scale_color_manual(name = "Model", 
+                     values = c("Gompertz Model" = "red", "Makeham Model" = "blue")) +  
+   theme_minimal() +
+  theme(legend.position = "top",
+        plot.title = element_text(hjust = 0.5, size = 16),
+        axis.title = element_text(size = 14),
+        axis.text = element_text(size = 12),
+        legend.title = element_blank(),
+        legend.text = element_text(size = 12))
+```
+
